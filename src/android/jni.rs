@@ -300,6 +300,12 @@ pub fn open_url(url: &str) -> Result<(), String> {
     })
 }
 
+/// Android key codes the system must handle: volume up (24), volume down (25)
+/// and volume mute (164).
+fn is_system_key(key_code: u32) -> bool {
+    matches!(key_code, 24 | 25 | 164)
+}
+
 /// Get the unicode character produced by an Android key event via JNI.
 ///
 /// This creates a `android.view.KeyEvent` Java object and calls
@@ -806,6 +812,12 @@ fn process_input_events(app: &AndroidApp) {
                             };
 
                             let key_code: u32 = key_event.key_code().into();
+
+                            // Leave volume keys to Android so the window's volume
+                            // control stream changes and the system volume panel shows.
+                            if is_system_key(key_code) {
+                                return android_activity::InputStatus::Unhandled;
+                            }
                             let meta_state: u32 = key_event.meta_state().0;
 
                             let unicode_char = unicode_char_for_key_event(
@@ -1823,5 +1835,14 @@ mod tests {
     #[test]
     fn platform_returns_none_before_init() {
         assert!(platform().is_none());
+    }
+
+    #[test]
+    fn volume_keys_reach_android() {
+        assert!(super::is_system_key(24));
+        assert!(super::is_system_key(25));
+        assert!(super::is_system_key(164));
+        assert!(!super::is_system_key(4)); // Back stays with GPUI.
+        assert!(!super::is_system_key(29)); // Letters stay with GPUI.
     }
 }
