@@ -1794,7 +1794,8 @@ impl PlatformWindow for AndroidPlatformWindow {
             let cb = Arc::clone(&input_cb);
             self.window.on_key_event(move |key_event| {
                 use crate::android::keyboard::{
-                    android_key_to_keystroke, AKEY_EVENT_ACTION_DOWN, AKEY_EVENT_ACTION_UP,
+                    android_key_to_keystroke, typed_character, AKEY_EVENT_ACTION_DOWN,
+                    AKEY_EVENT_ACTION_UP,
                 };
 
                 // On KeyDown, dispatch text through the global callback so
@@ -1831,7 +1832,7 @@ impl PlatformWindow for AndroidPlatformWindow {
                     gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
                         keystroke,
                         is_held: false,
-                        prefer_character_input: key_event.unicode_char != 0,
+                        prefer_character_input: typed_character(key_event.unicode_char).is_some(),
                     })
                 } else if key_event.action == AKEY_EVENT_ACTION_UP {
                     gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke })

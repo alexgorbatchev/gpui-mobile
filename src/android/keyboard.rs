@@ -313,6 +313,15 @@ pub fn android_keycode_to_key(key_code: i32) -> Option<String> {
     Some(key.to_string())
 }
 
+/// The character a key event types, if it types one.
+///
+/// Android also gives Enter, Tab and Escape a character. Those are control
+/// characters, and the keys are commands: a focused text input would otherwise
+/// take the character before any key binding sees the key.
+pub fn typed_character(unicode_char: u32) -> Option<char> {
+    char::from_u32(unicode_char).filter(|c| !c.is_control())
+}
+
 /// Build a GPUI [`Keystroke`] from an Android key event.
 ///
 /// Returns `None` if the key code should be ignored (modifier-only keys, etc.).
@@ -329,7 +338,7 @@ pub fn android_key_to_keystroke(
 
     // Determine the character representation.
     let key_char = if unicode_char != 0 {
-        char::from_u32(unicode_char).map(|c| c.to_string())
+        typed_character(unicode_char).map(|c| c.to_string())
     } else if key.len() == 1 {
         // For single-char keys, derive the char from the key name,
         // applying shift for letters.
@@ -585,6 +594,17 @@ mod tests {
         let ks = character_to_keystroke('h');
         assert_eq!(ks.key, "h");
         assert_eq!(ks.key_char, Some("h".to_string()));
+    }
+
+    #[test]
+    fn enter_and_tab_type_no_character() {
+        for (code, unicode_char, key) in [(AKEYCODE_ENTER, 10, "enter"), (AKEYCODE_TAB, 9, "tab")] {
+            assert_eq!(typed_character(unicode_char), None);
+            let ks = android_key_to_keystroke(code, AMETA_NONE, unicode_char).unwrap();
+            assert_eq!((ks.key.as_str(), ks.key_char), (key, None));
+        }
+        assert_eq!(typed_character('a' as u32), Some('a'));
+        assert_eq!(typed_character(0), None);
     }
 
     #[test]
