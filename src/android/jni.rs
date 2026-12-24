@@ -1591,6 +1591,15 @@ pub(crate) fn restore_keyboard() {
     }
 }
 
+/// Show the keyboard for a field that just took the focus.
+///
+/// The app may already have asked for a type for that field, before gpui reports the
+/// focus; the type stays. [`hide_keyboard_android`] forgets it when the focus is lost.
+pub(crate) fn show_keyboard_for_focus() {
+    let asked = *SHOWN_KEYBOARD.lock().expect("poisoned");
+    show_keyboard_android(asked.unwrap_or(crate::KeyboardType::Default));
+}
+
 /// Show the UI-thread EditText proxy supplied by GpuiInputActivity.
 ///
 /// Unlike NativeActivity's key-event-only connection, its InputConnection
