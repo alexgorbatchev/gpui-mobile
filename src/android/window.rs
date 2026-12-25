@@ -371,6 +371,7 @@ struct WindowState {
     // ── callbacks ─────────────────────────────────────────────────────────
     request_frame_callback: Option<RequestFrameCallback>,
     touch_callback: Option<TouchCallback>,
+    touch_observer: Option<TouchCallback>,
     key_callback: Option<KeyCallback>,
     resize_callback: Option<ResizeCallback>,
     close_callback: Option<CloseCallback>,
@@ -480,6 +481,7 @@ impl AndroidWindow {
             surface_window_addr,
             request_frame_callback: None,
             touch_callback: None,
+            touch_observer: None,
             key_callback: None,
             resize_callback: None,
             close_callback: None,
@@ -516,6 +518,7 @@ impl AndroidWindow {
             surface_window_addr: 0,
             request_frame_callback: None,
             touch_callback: None,
+            touch_observer: None,
             key_callback: None,
             resize_callback: None,
             close_callback: None,
@@ -890,6 +893,14 @@ impl AndroidWindow {
     /// as `request_frame`) to avoid potential deadlocks if the callback
     /// re-enters any window method that needs the lock.
     pub fn handle_touch(&self, point: TouchPoint) {
+        let observer = self.state.lock().touch_observer.take();
+        if let Some(mut observer) = observer {
+            observer(point.clone());
+            let mut state = self.state.lock();
+            if state.touch_observer.is_none() {
+                state.touch_observer = Some(observer);
+            }
+        }
         let cb = {
             let mut state = self.state.lock();
             state.touch_callback.take()
@@ -1170,6 +1181,18 @@ impl AndroidWindow {
         F: FnMut(TouchPoint) + Send + 'static,
     {
         self.state.lock().touch_callback = Some(Box::new(cb));
+    }
+
+    /// Register a callback that sees each touch point before GPUI does, without
+    /// taking it away.
+    ///
+    /// GPUI's gesture recognizer follows one contact at a time. Use this for
+    /// controls that need several fingers at once.
+    pub fn observe_touches<F>(&self, cb: F)
+    where
+        F: FnMut(TouchPoint) + Send + 'static,
+    {
+        self.state.lock().touch_observer = Some(Box::new(cb));
     }
 
     /// Register a callback invoked for each key event.
@@ -2467,6 +2490,26 @@ mod tests {
         assert_eq!(events.len(), 3);
         assert!(matches!(&events[2], gpui::PlatformInput::Touch(event)
             if event.phase == gpui::TouchPhase::Cancelled));
+    }
+
+    #[test]
+    fn a_touch_observer_sees_every_contact_and_takes_none() {
+        let (window, _platform, events) = touch_input_harness();
+        let seen = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
+        window.observe_touches({
+            let seen = seen.clone();
+            move |touch| seen.lock().push((touch.id, touch.action))
+        });
+        send_touch(&window, 0, 200.);
+        window.handle_touch(TouchPoint {
+            id: 2,
+            x: 120.,
+            y: 220.,
+            action: 0,
+        });
+        assert_eq!(seen.lock().iter().map(|(id, _)| *id).max(), Some(2));
+        assert_eq!(seen.lock().len(), 2);
+        assert_eq!(events.lock().len(), 2);
     }
 
     #[test]
