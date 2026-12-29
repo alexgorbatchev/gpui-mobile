@@ -381,20 +381,24 @@ fn render_thread(launch: Launch) {
                 }
                 Command::HostDestroyed { host } => {
                     app.failed.remove(&host);
+                    if app.attached == Some(host) {
+                        app.attached = None;
+                        CURRENT_SURFACE.store(std::ptr::null_mut(), Ordering::SeqCst);
+                    }
                     if let Some(win) = app.windows.remove(&host) {
                         win.term_window();
                         // GPUI may keep the window object for a while; the screen
                         // reader must not.
                         win.close_accessibility();
                         platform.close_window(win.id());
+                        // Notify GPUI so it removes the logical window and drops
+                        // its root view and renderer before a later Activity opens
+                        // a fresh one for this host.
+                        win.close();
                         log::info!(
                             "gpui-main: host {host} closed, {} window(s) left",
                             app.windows.len()
                         );
-                    }
-                    if app.attached == Some(host) {
-                        app.attached = None;
-                        CURRENT_SURFACE.store(std::ptr::null_mut(), Ordering::SeqCst);
                     }
                 }
                 Command::Resumed { host } => {
@@ -542,7 +546,10 @@ fn on_surface_created(
             return;
         };
         let mut application =
-            Application::with_platform(SharedPlatform::new(Arc::clone(platform)).into_rc());
+            Application::with_platform(SharedPlatform::new(Arc::clone(platform)).into_rc())
+                // The embedded app outlives every Activity: closing the last host
+                // window must not trigger GPUI's default LastWindowClosed quit.
+                .with_quit_mode(gpui::QuitMode::Explicit);
         if let Some(configure) = CONFIGURE.lock().expect("poisoned").take() {
             application = configure(application);
         }

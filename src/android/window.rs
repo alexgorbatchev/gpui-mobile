@@ -717,6 +717,28 @@ impl AndroidWindow {
         // seamlessly via init_window().
     }
 
+    /// Fire GPUI's close callback once and drop all stored callbacks.
+    ///
+    /// Called when the host Activity finishes for good so GPUI removes the
+    /// logical window and drops its root view instead of leaking it across
+    /// Activity restarts.
+    pub fn close(&self) {
+        let cb = {
+            let mut state = self.state.lock();
+            state.request_frame_callback = None;
+            state.touch_callback = None;
+            state.key_callback = None;
+            state.resize_callback = None;
+            state.appearance_callback = None;
+            state.active_status_callback = None;
+            state.visibility_callback = None;
+            state.close_callback.take()
+        };
+        if let Some(cb) = cb {
+            cb();
+        }
+    }
+
     /// Called when `APP_CMD_WINDOW_RESIZED` fires.
     pub fn handle_resize(&self) {
         let (new_w, new_h, scale) = {
@@ -2495,5 +2517,26 @@ mod tests {
         assert_eq!(ids[0], ids[2]);
         assert_ne!(ids[0], ids[3]);
         assert_ne!(ids[1], ids[3]);
+    }
+
+    #[test]
+    fn close_fires_close_callback_once_and_clears_handlers() {
+        let (window, platform, events) = touch_input_harness();
+        let closed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let closed_for_cb = Arc::clone(&closed);
+        let window_for_cb = Arc::clone(&window);
+        platform.on_close(Box::new(move || {
+            // Re-entering window state from inside on_close must not deadlock.
+            let _ = window_for_cb.scale_factor();
+            closed_for_cb.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }));
+
+        window.close();
+        window.close();
+        send_touch(&window, 0, 200.);
+        window.request_frame();
+
+        assert_eq!(closed.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(events.lock().is_empty());
     }
 }
