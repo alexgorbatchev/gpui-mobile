@@ -791,7 +791,9 @@ fn process_input_events(app: &AndroidApp) {
                                     touch.id, touch.x, touch.y, touch.action,
                                 );
 
-                                win.handle_touch(touch);
+                                super::touch_samples::dispatch(&motion_event, &pointer, || {
+                                    win.handle_touch(touch);
+                                });
                             }
 
                             android_activity::InputStatus::Handled

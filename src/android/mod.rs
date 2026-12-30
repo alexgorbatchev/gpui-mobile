@@ -161,6 +161,7 @@ pub mod keyboard;
 pub mod platform;
 pub mod platform_view;
 mod text_input;
+pub mod touch_samples;
 pub mod window;
 
 // ── public re-exports ─────────────────────────────────────────────────────────
